@@ -14,11 +14,11 @@ For Streamlit Community Cloud, create a GitHub repository, commit the contents o
 
 ## Workflow
 
-1. **Correlation** opens with four reproducible synthetic vertical wells. GR and deep resistivity tracks are shown side by side. Color-filled ribbons connect interpreted formation boundaries across the gaps between logs.
+1. **Correlation** opens with four reproducible synthetic vertical wells. GR and deep resistivity tracks are shown side by side, with independent scale ticks and fine grid lines. GR shading, display scale and MD pick labels are adjustable. Color-filled ribbons connect interpreted formation boundaries across the gaps between logs.
 2. Edit reference markers in the Formation picks table, then save them. Set reference well, local waveform window and search radius. Optionally provide expected depth shifts. Run Find matching markers.
 3. Open Suggested picks. Review similarity scores and competing peaks. Strong waveform matches are preselected. Select or deselect individual suggestions and apply only the chosen picks. Manually edit any working pick and save. Export working picks and candidate review CSVs.
 4. Choose measured depth, flatten on a named marker, or common elevation (vertical wells with verified datum only).
-5. Open 3D fence, verify the geometry and use Play reveal in the textured 3D viewer. Drag to orbit, scrub the reveal, isolate intervals, change vertical exaggeration or camera movement, enable GR tracks and export a PNG or record a video (MP4 where supported, otherwise WebM). The technical Plotly view remains available. The fence connects consecutive wells only; it does not interpolate a reservoir volume.
+5. Open 3D fence, verify the geometry and use Play reveal in the textured 3D viewer. Drag to orbit, scrub the reveal, isolate intervals, change vertical exaggeration or camera movement, switch the calibrated common-datum vertical axis between depth below zero and elevation, inspect measured depth/elevation on formation-marker hover, enable GR tracks and export a PNG or record a video (MP4 where supported, otherwise WebM). The technical Plotly view remains available. The fence connects consecutive wells only; it does not interpolate a reservoir volume.
 6. Data & QC accepts 2–8 LAS files. Log quality lists coverage and depth limits. Supply local easting, northing and elevation of the log's depth datum in metres. Imported geometry defaults are illustrative; verify them before use. Export picks before replacing a dataset.
 
 ## Inputs and assumptions

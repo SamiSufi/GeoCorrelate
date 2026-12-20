@@ -8,46 +8,83 @@ def layout(fig,height):
       paper_bgcolor="#ffffff",plot_bgcolor="#ffffff",font=dict(family="Arial, sans-serif",color=INK,size=12),showlegend=False)
     return fig
 
-def section(wells,picks,flatten=None,coords=None,datum=False):
-    f=go.Figure();n=len(wells)
+def interval_color(name,index):
+    name=str(name).lower()
+    if "shale" in name:return "#9eafb9"
+    if "sand" in name:return "#ddbe86"
+    if "lime" in name:return "#c6c2ab"
+    return PALETTE[index%len(PALETTE)]
+
+def section(wells,picks,flatten=None,coords=None,datum=False,gr_max=150,gr_fill=True,pick_labels=False):
+    """Log panel with calibrated independent track scales and common display datum."""
+    f=go.Figure();n=len(wells);shapes=[]
     shifts=[]
     for i,w in enumerate(wells):
         shift=float(picks.loc[picks.Formation==flatten,w.name].iloc[0]) if flatten else (float(coords.loc[coords.Well==w.name,"Datum_elev_m"].iloc[0]) if datum else 0)
         shifts.append(shift if np.isfinite(shift) else 0)
-    # Colored ribbons between adjacent log edges: interpreted picks, no interpolation beyond wells.
+    zmin=min(float(w.depth[0]-shifts[i]) for i,w in enumerate(wells))
+    zmax=max(float(w.depth[-1]-shifts[i]) for i,w in enumerate(wells))
+    # Nice common-depth grid interval, with a finer secondary grid.
+    span=max(zmax-zmin,1);v=span/10;power=10**np.floor(np.log10(v))
+    step=float(next(x*power for x in (1,2,2.5,5,10) if x*power>=v))
+    depth0=np.floor(zmin/step)*step;depth1=np.ceil(zmax/step)*step
+    # Well-to-well ribbons show interpreted intervals only.
     for j in range(len(picks)-1):
+        color=interval_color(picks.Formation.iloc[j],j)
         for i in range(n-1):
             a,b=wells[i:i+2];v=[picks.iloc[j][a.name],picks.iloc[j][b.name],picks.iloc[j+1][b.name],picks.iloc[j+1][a.name]]
             if not np.isfinite(v).all() or v[0]>=v[3] or v[1]>=v[2]:continue
-            x=[i+0.36,i+1-0.36,i+1-0.36,i+0.36];y=[v[0]-shifts[i],v[1]-shifts[i+1],v[2]-shifts[i+1],v[3]-shifts[i]]
-            f.add_trace(go.Scatter(x=x,y=y,fill="toself",fillcolor=PALETTE[j%len(PALETTE)],opacity=.45,line=dict(width=0),hoverinfo="skip",mode="lines"))
+            x=[i+.38,i+1-.38,i+1-.38,i+.38];y=[v[0]-shifts[i],v[1]-shifts[i+1],v[2]-shifts[i+1],v[3]-shifts[i]]
+            f.add_trace(go.Scatter(x=x,y=y,fill="toself",fillcolor=color,opacity=.70,line=dict(width=0),hovertemplate=str(picks.Formation.iloc[j])+"<br>Interpreted interval<extra></extra>",mode="lines"))
     for i,w in enumerate(wells):
         z=w.depth-shifts[i]
-        # Both channels are clipped only for display. Hover retains measured values.
-        gr=i-.36+.34*np.clip(w.gr,0,150)/150
-        rt=i+.02+.34*(np.clip(np.log10(np.where(w.rt>0,w.rt,np.nan)),-1,3)+1)/4
-        f.add_vrect(x0=i-.36,x1=i-.02,fillcolor="#f4f7f7",opacity=.8,line_width=1,line_color="#d5e1e7",layer="below")
-        f.add_vrect(x0=i+.02,x1=i+.36,fillcolor="#f9f8f4",opacity=.8,line_width=1,line_color="#d5e1e7",layer="below")
-        # Preserve gaps; limit rendered sample count.
-        stride=max(1,len(z)//2500)
-        for curve,label,col,values in [(gr,"GR (API)", "#26815e",w.gr),(rt,"RT (Ω m)","#ab6224",w.rt)]:
-            f.add_trace(go.Scatter(x=curve[::stride],y=z[::stride],mode="lines",line=dict(color=col,width=1.35),customdata=np.stack([w.depth[::stride],values[::stride]],axis=-1),hovertemplate=f"{w.name}<br>MD %{{customdata[0]:.2f}} m<br>{label} %{{customdata[1]:.2f}}<extra></extra>",connectgaps=False))
-        f.add_annotation(x=i,y=1.091,yref="paper",text=f"<b>{w.name}</b>",showarrow=False,font=dict(size=14,color=INK))
-        f.add_annotation(x=i-.19,y=1.025,yref="paper",text="GR  0–150",showarrow=False,font=dict(size=10,color="#26815e"))
-        f.add_annotation(x=i+.19,y=1.025,yref="paper",text="RT  0.1–1000",showarrow=False,font=dict(size=10,color="#ab6224"))
+        gleft=i-.38;gright=i-.035;rleft=i+.035;rright=i+.38
+        gr=gleft+(gright-gleft)*np.clip(w.gr,0,gr_max)/gr_max
+        rt=rleft+(rright-rleft)*(np.clip(np.log10(np.where(w.rt>0,w.rt,np.nan)),-1,3)+1)/4
+        for left,right in [(gleft,gright),(rleft,rright)]:
+            shapes.append(dict(type="rect",xref="x",yref="paper",x0=left,x1=right,y0=0,y1=1,fillcolor="#ffffff",opacity=1,line=dict(width=1,color="#c2d2db"),layer="below"))
+        # Independent vertical track grids: GR linear, RT logarithmic.
+        for frac in np.linspace(0,1,7):
+            x=gleft+(gright-gleft)*frac;shapes.append(dict(type="line",xref="x",yref="paper",x0=x,x1=x,y0=0,y1=1,line=dict(color="#e1e8eb",width=.75),layer="below"))
+        for decade in range(-1,3):
+            for m in [1,2,5]:
+                x=rleft+(rright-rleft)*(np.log10(m)+decade+1)/4
+                shapes.append(dict(type="line",xref="x",yref="paper",x0=x,x1=x,y0=0,y1=1,line=dict(color="#d8e2e7" if m==1 else "#edf1f3",width=.85 if m==1 else .55),layer="below"))
+        stride=max(1,len(z)//3000)
+        if gr_fill:
+            xx=gr[::stride];zz=z[::stride];ok=np.isfinite(xx)
+            starts=np.flatnonzero(ok&~np.r_[False,ok[:-1]]);ends=np.flatnonzero(ok&~np.r_[ok[1:],False])+1
+            for start,end in zip(starts,ends):
+                if end-start<2:continue
+                ys=zz[start:end];xs=xx[start:end]
+                f.add_trace(go.Scatter(x=np.r_[gleft,xs,gleft],y=np.r_[ys[0],ys,ys[-1]],fill="toself",fillcolor="rgba(51,143,108,0.14)",line=dict(width=0),mode="lines",hoverinfo="skip"))
+        # Preserve missing values, and show unclipped original curves in hover.
+        for curve,label,col,values in [(gr,"GR (API)","#177b52",w.gr),(rt,"RT (Ω m)","#ad5d21",w.rt)]:
+            f.add_trace(go.Scatter(x=curve[::stride],y=z[::stride],mode="lines",line=dict(color=col,width=1.45),customdata=np.stack([w.depth[::stride],values[::stride]],axis=-1),hovertemplate=f"{w.name}<br>MD %{{customdata[0]:.2f}} m<br>{label} %{{customdata[1]:.2f}}<extra></extra>",connectgaps=False))
+        f.add_annotation(x=i,y=1.135,yref="paper",text=f"<b>{w.name}</b>",showarrow=False,font=dict(size=14,color=INK),bgcolor="#eaf2f6",bordercolor="#c9dbe4",borderpad=5)
+        for x,label,col in [(gleft+(gright-gleft)/2,"<b>GR</b> · API","#177b52"),(rleft+(rright-rleft)/2,"<b>RT</b> · Ω m","#ad5d21")]:
+            f.add_annotation(x=x,y=1.064,yref="paper",text=label,showarrow=False,font=dict(size=10,color=col))
+        for x,val,anchor in [(gleft,"0","left"),((gleft+gright)/2,f"{gr_max/2:g}","center"),(gright,f"{gr_max:g}","right"),(rleft,"0.1","left"),((rleft+rright)/2,"10","center"),(rright,"1000","right")]:
+            if n>5 and anchor=="center":continue
+            f.add_annotation(x=x,y=1.015,yref="paper",text=val,xanchor=anchor,showarrow=False,font=dict(size=9,color="#536a79"))
     for j,row in picks.iterrows():
-        x=[];y=[]
+        x=[];y=[];cv=[];color=interval_color(row.Formation,j)
         for i,w in enumerate(wells):
             v=row[w.name]
             if np.isfinite(v):
-                x.extend([i-.36,i+.36]);y.extend([v-shifts[i],v-shifts[i]])
-            else:x.extend([None]);y.extend([None])
-        f.add_trace(go.Scatter(x=x,y=y,mode="lines+markers",line=dict(color="#607988",width=1.4,dash="dot"),marker=dict(size=5,color="#16748d"),hovertemplate=f"{row['Formation']}<br>%{{y:.2f}} m<extra></extra>",connectgaps=False))
+                for xx in [i-.38,i+.38]:
+                    x.append(xx);y.append(v-shifts[i]);cv.append([w.name,v])
+                if pick_labels:
+                    f.add_annotation(x=i+.38,y=v-shifts[i],text=f"{v:.1f}",showarrow=False,xanchor="left",font=dict(size=9,color="#365c73"),bgcolor="rgba(255,255,255,.9)")
+            else:x.append(None);y.append(None);cv.append(["",None])
+        f.add_trace(go.Scatter(x=x,y=y,mode="lines+markers",line=dict(color="#48677a",width=1.35,dash="dot"),marker=dict(size=5,color="#16748d",line=dict(color="white",width=.6)),customdata=cv,hovertemplate=str(row.Formation)+"<br>%{customdata[0]} · MD %{customdata[1]:.2f} m<br>Section depth %{y:.2f} m<extra></extra>",connectgaps=False))
         if np.isfinite(row[wells[0].name]):
-            f.add_annotation(x=-.38,y=row[wells[0].name]-shifts[0],text=str(row.Formation),xanchor="right",showarrow=False,font=dict(size=10,color=INK),bgcolor="rgba(255,255,255,.85)")
-    f.update_xaxes(range=[-.96,n-.55],showticklabels=False,showgrid=False,zeroline=False,fixedrange=True)
-    f.update_yaxes(autorange="reversed",title="Relative depth (m)" if flatten else ("Depth below common datum (m)" if datum else "Measured depth (m)"),gridcolor="#dfe8ee",zeroline=False)
-    return layout(f,580)
+            f.add_annotation(x=-.41,y=row[wells[0].name]-shifts[0],text=str(row.Formation),xanchor="right",showarrow=False,font=dict(size=10,color=INK),bgcolor=color,bordercolor="#ffffff",borderpad=3)
+    f.update_xaxes(range=[-1.04,n-.53],showticklabels=False,showgrid=False,zeroline=False,fixedrange=True)
+    f.update_yaxes(range=[depth1,depth0],title="Relative depth (m)" if flatten else ("Depth below common datum (m)" if datum else "Measured depth (m)"),tick0=depth0,dtick=step,gridcolor="#cfdde5",minor=dict(dtick=step/5,showgrid=True,gridcolor="#edf2f5"),showline=True,linecolor="#90a9b8",ticks="outside",ticklen=4,zeroline=False,tickformat=",.0f")
+    layout(f,630)
+    f.update_layout(shapes=shapes,margin=dict(l=68,r=28,t=88,b=25),plot_bgcolor="#edf3f6",hoverlabel=dict(bgcolor="white",font_size=12,font_color=INK))
+    return f
 
 def fence(wells,picks,coords):
     """Curtains on the section path only. Coordinates are user-supplied local metres."""

@@ -73,6 +73,10 @@ if page=="Correlation":
         if datum=="Common elevation":
             use_elev=st.checkbox("All wells vertical; elevations verified",value=st.session_state.demo)
             if not use_elev:st.caption("Showing MD until confirmed.")
+        with st.expander("Track appearance"):
+            gr_max=st.selectbox("GR full-scale (API)",[100,150,200,250],index=1)
+            gr_fill=st.checkbox("Shade GR track",value=True)
+            pick_labels=st.checkbox("Display pick MD values",value=False)
         st.caption("GR waveform similarity guides interpretation. Review changes at each well.")
     if go:
         with st.spinner("Matching reference windows across wells…"):
@@ -84,8 +88,8 @@ if page=="Correlation":
         tab1,tab2=st.tabs(["Correlation panel","Suggested picks"])
         with tab1:
             st.markdown("##### Well-log section")
-            plot(section(wells,picks,flatten,coords,use_elev),"section")
-            st.caption("Equal well spacing for log readability · GR and deep resistivity display ranges clipped · dotted ties are editable interpretation picks.")
+            plot(section(wells,picks,flatten,coords,use_elev,gr_max,gr_fill,pick_labels),"section")
+            st.caption("Equal well spacing · GR linear scale and RT log scale · shading denotes GR amplitude, not lithology · hover logs and ties for original values.")
         with tab2:
             if st.session_state.proposed is None:st.info("Run Find matching markers to review candidates.")
             else:
@@ -100,7 +104,7 @@ if page=="Correlation":
                         candidate.loc[candidate.Formation==row.marker,row.well]=r.loc[idx,"depth_m"]
                 issues=validate_picks(candidate,wells,allow_missing=True)
                 for issue in issues:st.warning(issue)
-                plot(section(wells,candidate),"candidates")
+                plot(section(wells,candidate,flatten,coords,use_elev,gr_max,gr_fill,pick_labels),"candidates")
                 st.caption("Strong matches are preselected. Other candidates require a deliberate selection; unselected working picks are unchanged.")
                 if st.button("Apply selected candidates",disabled=bool(issues) or not review.Use.any(),type="primary",key="apply"):
                     st.session_state.picks=candidate.copy();st.session_state.revision+=1;clear_suggestions();st.rerun()
@@ -145,7 +149,7 @@ elif page=="3D fence":
         if confirmed:
             try:
                 if viz=="Textured 3D":
-                    components.html(render_scene(wells,picks,coords,st.session_state.demo),height=746,scrolling=True)
+                    components.html(render_scene(wells,picks,coords,st.session_state.demo),height=810,scrolling=True)
                 else:plot(fence(wells,picks,coords),"fence")
             except ValueError as e:st.warning(str(e))
         else:st.info("Verify vertical wells and section geometry in Data & QC before showing the depth fence.")
@@ -186,4 +190,4 @@ else:
     **Reading:** [AAPG cross sections](https://wiki.aapg.org/Geological_cross_sections) · [lasio documentation](https://lasio.readthedocs.io/).
     """)
 st.divider()
-st.caption("GeoCorrelate v0.2 · Interpretation support prototype · All candidates require geological review.")
+st.caption("GeoCorrelate v0.3 · Interpretation support prototype · All candidates require geological review.")

@@ -18,7 +18,7 @@ const factor=10/span;
 const pos=(w,md)=>new T.Vector3((w.x-ox)*factor,(w.datum-md-oy)*factor,-(w.y-oz)*factor);
 const geology=new T.Group();scene.add(geology);
 const tracks=new T.Group();geology.add(tracks);tracks.visible=false;
-const layers=[],labels=[],textureCache=[];
+const layers=[],labels=[],axisLabels=[],pickMeshes=[],textureCache=[];
 const palettes=['#788c91','#c5a273','#a7aca2','#b78c61','#969bb1','#b79c88','#9db198'];
 function baseColor(label,i){const s=label.toLowerCase();return s.includes('shale')?'#778994':s.includes('sand')?'#c6a36b':s.includes('lime')?'#bcb9a0':s.includes('coal')?'#505a5a':palettes[i%palettes.length]}
 function seeded(seed){return ()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
@@ -84,7 +84,7 @@ for(let i=0;i<ws.length;i++){
  const pipe=mesh(new T.CylinderGeometry(.035,.035,len,12),wellMat,geology);pipe.position.copy(a).add(b).multiplyScalar(.5);
  const cap=mesh(new T.CylinderGeometry(.088,.077,.045,16),ringMat,geology);cap.position.copy(a);
  for(let j=0;j<w.picks.length;j++){
-  const p=pos(w,w.picks[j]);const m=mesh(new T.SphereGeometry(.057,12,8),markerMat,geology);m.position.copy(p);
+  const p=pos(w,w.picks[j]);const m=mesh(new T.SphereGeometry(.057,12,8),markerMat,geology);m.position.copy(p);m.userData.pick={well:w.name,formation:markers[j],md:w.picks[j],elev:w.datum-w.picks[j]};pickMeshes.push(m);
  }
  const topTag=document.createElement('div');topTag.className='tag';topTag.textContent=w.name;$('overlay').appendChild(topTag);labels.push({div:topTag,point:a.clone().add(new T.Vector3(0,.13,0))});
  // Optional actual GR sample trace offset from the corresponding well.
@@ -93,24 +93,57 @@ for(let i=0;i<ws.length;i++){
  for(const [z,g] of w.gr){if(g===null){flush();continue}const p=pos(w,z);p.x+=.06+.40*Math.max(0,Math.min(150,g))/150;p.z+=.1;pts.push(p)}
  flush();
 }
-const gridSize=16;
-const plane=new T.Mesh(new T.PlaneGeometry(80,80),new T.ShadowMaterial({opacity:.15}));plane.rotation.x=-Math.PI/2;plane.receiveShadow=true;scene.add(plane);
-const grid=new T.GridHelper(gridSize,16,0x8ca9bb,0xcbd9e0);grid.material.transparent=true;grid.material.opacity=.72;scene.add(grid);
-$('gridScale').textContent=Math.round(gridSize/16/factor)+' m grid';
+const plane=new T.Mesh(new T.PlaneGeometry(80,80),new T.ShadowMaterial({opacity:.10}));plane.rotation.x=-Math.PI/2;plane.receiveShadow=true;scene.add(plane);
+const axesGroup=new T.Group();scene.add(axesGroup);
+function niceStep(span,target){let v=Math.max(span/target,1e-6),p=10**Math.floor(Math.log10(v)),n=v/p;return p*(n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)}
+function scaleRange(lo,hi,target){
+ const step=niceStep(Math.max(hi-lo,1),target),a=Math.floor(lo/step)*step,b=Math.ceil(hi/step)*step,values=[];
+ for(let v=a;v<=b+step*.01;v+=step)values.push(v);
+ return {a,b,step,values}
+}
+const xRange=scaleRange(Math.min(...xs),Math.max(...xs),5),nRange=scaleRange(Math.min(...zs),Math.max(...zs),4),zRange=scaleRange(lower,upper,6);
+const format=v=>Number(v.toFixed(3)).toLocaleString('en-US',{maximumFractionDigits:3});
+function axlabel(text,point,title=false,dx=0,dy=0,priority=false){
+ const div=document.createElement('div');div.className='axislab'+(title?' axistitle':'');div.textContent=text;$('overlay').appendChild(div);axisLabels.push({div,point,absolute:true,title,dx,dy,priority});
+}
+function axes(){
+ for(const l of axisLabels)l.div.remove();axisLabels.length=0;
+ while(axesGroup.children.length){const o=axesGroup.children[0];o.geometry?.dispose();o.material?.dispose();axesGroup.remove(o)}
+ const X=v=>(v-ox)*factor,Z=v=>-(v-oz)*factor,Y=v=>(v-oy)*factor*ve;
+ const xl=X(xRange.a)-.28,xr=X(xRange.b)+.28,zf=Z(nRange.a)+.28,zb=Z(nRange.b)-.28,yb=Y(zRange.a),yt=Y(zRange.b);
+ const V=(x,y,z)=>new T.Vector3(x,y,z);
+ function L(a,b,col=0x9ab2c1,op=.52){axesGroup.add(line([a,b],col,op))}
+ // A calibrated three-axis frame with grid on the floor and back plane.
+ for(const v of xRange.values){const x=X(v);L(V(x,yb,zf),V(x,yb,zb));L(V(x,yb,zf),V(x,yb,zf+.10),0x4b6b80,.9);axlabel(format(v),V(x,yb,zf+.31))}
+ for(const v of nRange.values){const z=Z(v);L(V(xl,yb,z),V(xr,yb,z));L(V(xr,yb,z),V(xr+.10,yb,z),0x4b6b80,.9);axlabel(format(v),V(xr+.32,yb,z))}
+ for(const v of zRange.values){
+  const y=Y(v);L(V(xl,y,zf),V(xl,y,zb),0x9db3c2,.48);L(V(xl,y,zb),V(xr,y,zb),0x9db3c2,.36);
+  L(V(xl-.13,y,zf),V(xl,y,zf),0x365c73,.9);
+  axlabel(format($('depthMode').value==='depth'?-v:v),V(xl-.42,y,zf),false,-14,0,true)
+ }
+ const ink=0x365c73;
+ L(V(xl,yb,zf),V(xr,yb,zf),ink,.95);L(V(xr,yb,zf),V(xr,yb,zb),ink,.95);L(V(xl,yb,zf),V(xl,yt,zf),ink,.95);
+ L(V(xl,yb,zb),V(xr,yb,zb),ink,.5);L(V(xl,yb,zf),V(xl,yb,zb),ink,.6);
+ axlabel('Easting (m)',V((xl+xr)/2,yb,zf+.31),true,0,22);
+ axlabel('Northing (m)',V(xr+.32,yb,(zf+zb)/2),true,50,0);
+ axlabel($('depthMode').value==='depth'?'Depth (m)':'Elevation (m)',V(xl-.42,yt,zf),true,-34,-27);
+ plane.position.y=yb-.03;$('gridScale').textContent='Grid '+format(xRange.step)+' × '+format(nRange.step)+' m';
+ axesGroup.visible=$('axes').checked;
+}
 let progress=1,playing=false,selected=-1,ve=4,previous=0,front=false;
 const sweepLine=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3()]),new T.LineBasicMaterial({color:0x087c94,transparent:true,opacity:1,depthTest:false}));sweepLine.renderOrder=9;sweepLine.visible=false;geology.add(sweepLine);
 const legend=$('legend');
 layers.forEach((l,i)=>{const btn=document.createElement('button'),sw=document.createElement('span');sw.className='swatch';sw.style.background=l.color;btn.append(sw,document.createTextNode(l.name));btn.title='Isolate '+l.name;btn.onclick=()=>{selected=selected===i?-1:i;update();};legend.appendChild(btn)});
 function fit(){
- geology.scale.y=ve;const bottom=(lower-oy)*factor*ve-.23;
- grid.position.y=plane.position.y=bottom;
- const box=new T.Box3().setFromObject(geology);const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());ctrl.target.copy(center);
+ geology.scale.y=ve;axes();
+ const box=new T.Box3().setFromObject(geology);if(axesGroup.visible)box.union(new T.Box3().setFromObject(axesGroup));const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());ctrl.target.copy(center);
  const dist=Math.max(size.x*.88,size.z,size.y*1.65,4)*1.10;
- const direction=(front?new T.Vector3(0,.12,1):new T.Vector3(.36,.32,1.22)).normalize();
+ const direction=(front?new T.Vector3(0,.12,1):new T.Vector3(.47,.38,1.22)).normalize();
  camera.near=.02;camera.far=120;camera.updateProjectionMatrix();
  let distance=dist;
  const corners=[];
  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y-.1,box.max.y+.35])for(const z of [box.min.z,box.max.z])corners.push(new T.Vector3(x,y,z));
+ if(axesGroup.visible)for(const l of axisLabels)corners.push(l.point);
  for(let i=0;i<12;i++){
    camera.position.copy(center).addScaledVector(direction,distance);camera.lookAt(center);camera.updateMatrixWorld(true);
    if(corners.every(p=>{const q=p.clone().project(camera);return Math.abs(q.x)<.86&&Math.abs(q.y)<.82}))break;
@@ -156,13 +189,15 @@ $('reset').onclick=()=>{playing=false;progress=1;selected=-1;fit();update();$('p
 $('view').onclick=()=>{front=!front;$('view').textContent=front?'Oblique view':'Front view';fit()};
 $('ve').onchange=()=>{ve=+$('ve').value;fit()};
 $('tracks').onchange=()=>{tracks.visible=$('tracks').checked};
+$('axes').onchange=()=>{axesGroup.visible=$('axes').checked;fit()};
+$('depthMode').onchange=()=>{axes()};
 $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('main').requestFullscreen()}catch{$('full').textContent='Browser F11'}};
 document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'Exit full screen':'Full screen';resize()});
 function drawCapture(out){
  const g=out.getContext('2d'),ratio=out.width/stage.clientWidth,ry=out.height/stage.clientHeight;
  g.setTransform(1,0,0,1,0,0);g.drawImage(canvas,0,0,out.width,out.height);g.scale(ratio,ry);
  g.font='600 12px system-ui';g.textAlign='center';
- for(const l of labels){if(l.div.style.display==='none')continue;const x=parseFloat(l.div.style.left),y=parseFloat(l.div.style.top)-6;g.fillStyle='#ffffff';const width=g.measureText(l.div.textContent).width+14;g.fillRect(x-width/2,y-18,width,20);g.fillStyle='#1c4256';g.fillText(l.div.textContent,x,y-4)}
+ for(const l of [...labels,...axisLabels]){if(l.div.style.display==='none')continue;const x=parseFloat(l.div.style.left),y=parseFloat(l.div.style.top);g.font=l.absolute?'550 11px system-ui':'600 12px system-ui';g.fillStyle='#ffffffcc';const width=g.measureText(l.div.textContent).width+10;g.fillRect(x-width/2,y-(l.absolute?9:23),width,17);g.fillStyle='#1c4256';g.fillText(l.div.textContent,x,y+(l.absolute?4:-10))}
  g.textAlign='left';g.font='700 15px system-ui';g.fillStyle='#18384b';g.fillText('GeoCorrelate · '+ve+'× vertical exaggeration · '+(data.synthetic?'Synthetic demo':'Interpreted section'),12,19);
  g.font='12px system-ui';g.fillText($('phase').textContent+' · '+$('percent').textContent,12,39);
  g.font='11px system-ui';g.fillText('Illustrative textures; not a volume model',12,stage.clientHeight-12);
@@ -188,6 +223,16 @@ $('record').onclick=()=>{
   selected=-1;progress=0;fit();playing=true;previous=0;update();recording.start(200);$('play').textContent='Ⅱ Pause';$('record').textContent='■ Stop clip';
  }catch(e){console.warn(e);$('record').textContent='Use screen recorder';if(stream)stream.getTracks().forEach(t=>t.stop());recording=null;recordOut=null}
 };
+const ray=new T.Raycaster(),mouse=new T.Vector2(),tip=$('picktip');
+canvas.addEventListener('pointermove',e=>{
+ const rect=canvas.getBoundingClientRect();mouse.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);
+ ray.setFromCamera(mouse,camera);const hit=ray.intersectObjects(pickMeshes,false)[0];
+ if(!hit){tip.style.display='none';return}
+ const p=hit.object.userData.pick;
+ tip.textContent=p.well+' · '+p.formation+'\nMD '+format(p.md)+' m\nElevation '+format(p.elev)+' m\nDepth below zero '+format(-p.elev)+' m';
+ tip.style.display='block';tip.style.left=Math.min(rect.width-180,e.clientX-rect.left+14)+'px';tip.style.top=Math.max(10,Math.min(rect.height-95,e.clientY-rect.top+12))+'px';
+});
+canvas.addEventListener('pointerleave',()=>tip.style.display='none');
 ctrl.addEventListener('start',()=>{if(playing)$('orbit').checked=false});
 $('meta').textContent=(data.synthetic?'Synthetic demonstration · ':'')+ws.length+' wells · '+layers.length+' intervals';
 resize();fit();update();
@@ -204,11 +249,19 @@ function animate(t){
  }
  ctrl.update();renderer.render(scene,camera);
  let w=stage.clientWidth,h=stage.clientHeight,vec=new T.Vector3();
- for(const label of labels){
-   if(label.point){vec.copy(label.point).multiplyScalar(1);vec.y*=ve;vec.project(camera)}
+ const placed=[];
+ for(const label of [...labels,...axisLabels.filter(l=>l.title),...axisLabels.filter(l=>l.priority),...axisLabels.filter(l=>!l.title&&!l.priority)]){
+   if(label.point){vec.copy(label.point);if(!label.absolute)vec.y*=ve;vec.project(camera)}
    else {continue}
-   const visible=vec.z<1&&vec.z>-1&&Math.abs(vec.x)<1&&Math.abs(vec.y)<1;
-   label.div.style.display=visible?'block':'none';label.div.style.left=((vec.x+1)*.5*w)+'px';label.div.style.top=((1-vec.y)*.5*h)+'px';
+   let px=(vec.x+1)*.5*w+(label.dx||0),py=(1-vec.y)*.5*h+(label.dy||0);
+   let visible=(!label.absolute||axesGroup.visible)&&vec.z<1&&vec.z>-1&&px>4&&px<w-4&&py>4&&py<h-4;
+   label.div.style.display=visible?'block':'none';label.div.style.left=px+'px';label.div.style.top=py+'px';
+   if(visible){
+     const ww=label.div.offsetWidth,hh=label.div.offsetHeight;
+     const box=[px-ww/2-2,py-(label.absolute?hh/2:hh)-2,px+ww/2+2,py+(label.absolute?hh/2:0)+2];
+     if(label.absolute&&!label.title&&!label.priority&&placed.some(b=>box[0]<b[2]&&box[2]>b[0]&&box[1]<b[3]&&box[3]>b[1]))label.div.style.display='none';
+     else placed.push(box);
+   }
  }
  const cam=camera.position.clone().sub(ctrl.target);const az=(Math.atan2(cam.x,-cam.z)*180/Math.PI+360)%360;
  $('az').textContent='Az '+Math.round(az)+'°';
