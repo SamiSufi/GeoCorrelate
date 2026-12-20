@@ -1,5 +1,7 @@
 from pathlib import Path
 import hashlib
+import importlib
+import inspect
 import io
 import zipfile
 import html
@@ -7,8 +9,19 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from geocorrelate.scene import render_scene
-from geocorrelate.engine import read_las, calculate_suggestions, validate_picks
+# Streamlit can retain imported modules across a GitHub hot deployment.
+# Refresh stale v0.3 modules without discarding the user's session data.
+from geocorrelate import scene as scene_module, engine as engine_module
+if "paths" not in inspect.signature(scene_module.render_scene).parameters:
+    importlib.invalidate_caches()
+    scene_module=importlib.reload(scene_module)
+if "qc_notes" not in getattr(engine_module.Well,"__dataclass_fields__",{}):
+    importlib.invalidate_caches()
+    engine_module=importlib.reload(engine_module)
+render_scene=scene_module.render_scene
+read_las=engine_module.read_las
+calculate_suggestions=engine_module.calculate_suggestions
+validate_picks=engine_module.validate_picks
 from geocorrelate.demo import demo
 from geocorrelate.charts import section, fence, evidence
 from geocorrelate.spatial import (validate_coords, survey_template, trajectories, sample_points, map_grid, map_figure, trajectory_figure, SURVEY_COLS)
@@ -161,7 +174,14 @@ elif page=="3D fence":
         if confirmed:
             try:
                 if viz=="Textured 3D":
-                    components.html(render_scene(wells,picks,coords,st.session_state.demo,paths),height=810,scrolling=True)
+                    if paths is None:
+                        # Positional signature shared by v0.3 and v0.4.
+                        scene_html=render_scene(wells,picks,coords,st.session_state.demo)
+                    elif "paths" in inspect.signature(render_scene).parameters:
+                        scene_html=render_scene(wells,picks,coords,st.session_state.demo,paths=paths)
+                    else:
+                        raise ValueError("The renderer is updating. Select Trajectory view or reboot the app to load survey-backed textures.")
+                    components.html(scene_html,height=810,scrolling=True)
                 elif paths:plot(trajectory_figure(wells,picks,paths),"trajectory")
                 else:plot(fence(wells,picks,coords),"fence")
             except ValueError as e:st.warning(str(e))
@@ -217,7 +237,8 @@ elif page=="Data & QC":
         rows=[]
         for w in wells:
             spacing=np.diff(w.depth);median=np.median(spacing)
-            rows.append({"Well":w.name,"Source":w.source,"Samples":len(w.depth),"Top MD (m)":w.depth[0],"Base MD (m)":w.depth[-1],"GR coverage %":100*np.isfinite(w.gr).mean(),"RT coverage %":100*np.isfinite(w.rt).mean(),"Median step (m)":median,"Depth gaps":int(np.sum(spacing>max(3*median,2))),"QC notes":"; ".join(w.qc_notes),"QC":"Review" if w.qc_notes or np.isfinite(w.gr).mean()<.9 or np.isfinite(w.rt).mean()<.9 or np.any(spacing>max(3*median,2)) else "Screened"})
+            notes=getattr(w,"qc_notes",() if st.session_state.demo else ("Reload LAS to refresh unit QC metadata",))
+            rows.append({"Well":w.name,"Source":w.source,"Samples":len(w.depth),"Top MD (m)":w.depth[0],"Base MD (m)":w.depth[-1],"GR coverage %":100*np.isfinite(w.gr).mean(),"RT coverage %":100*np.isfinite(w.rt).mean(),"Median step (m)":median,"Depth gaps":int(np.sum(spacing>max(3*median,2))),"QC notes":"; ".join(notes),"QC":"Review" if notes or np.isfinite(w.gr).mean()<.9 or np.isfinite(w.rt).mean()<.9 or np.any(spacing>max(3*median,2)) else "Screened"})
         st.dataframe(pd.DataFrame(rows).round(2),hide_index=True,width="stretch")
         st.subheader("Well locations and elevation datum")
         new=st.data_editor(coords,hide_index=True,disabled=["Well"],key=f"coord_{st.session_state.revision}",width="stretch")
@@ -304,4 +325,4 @@ else:
     **Reading:** [AAPG cross sections](https://wiki.aapg.org/Geological_cross_sections) · [lasio documentation](https://lasio.readthedocs.io/).
     """)
 st.divider()
-st.caption("GeoCorrelate v0.4 · Interpretation support prototype · All candidates require geological review.")
+st.caption("GeoCorrelate v0.4.1 · Interpretation support prototype · All candidates require geological review.")
