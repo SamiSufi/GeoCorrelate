@@ -13,6 +13,7 @@ class Well:
     gr: np.ndarray
     rt: np.ndarray
     source: str = "LAS"
+    qc_notes: tuple = ()
 
 def read_las(data,filename):
     las=lasio.read(io.StringIO(data.decode("utf-8-sig",errors="replace")),ignore_header_errors=False)
@@ -22,20 +23,29 @@ def read_las(data,filename):
     if unit in ("FT","F","FEET"): z=z*.3048
     elif unit not in ("M","METRE","METER","METERS","METRES"): raise ValueError(f"Unsupported depth unit: {unit or 'missing'}")
     curves={c.mnemonic.upper():c for c in las.curves[1:]}
-    def select(names):
+    notes=[]
+    def select(names,kind,valid_units):
         for n in names:
-            if n in curves:return np.asarray(curves[n].data,dtype=float)
+            if n in curves:
+                unit=str(curves[n].unit).strip().upper().replace(" ","").replace(".","").replace("-","")
+                if unit not in valid_units:notes.append(f"{kind} unit '{curves[n].unit}' needs verification")
+                return np.asarray(curves[n].data,dtype=float)
+        notes.append(f"{kind} curve missing")
         return np.full(len(z),np.nan)
-    gr=select(("GR","GRC","CGR","SGR","GAMMA","GAM","GR_ED"))
-    rt=select(("RT","LLD","ILD","RESD","RDEP","AT90","RD","RES","RLA5"))
+    gr=select(("GR","GRC","CGR","SGR","GAMMA","GAM","GR_ED"),"GR",{"API","GAPI"})
+    rt=select(("RT","LLD","ILD","RESD","RDEP","AT90","RD","RES","RLA5"),"RT",{"OHMM","OHMMETER","OHMMETRE","ΩM"})
     if np.isfinite(gr).sum()<30:raise ValueError("At least 30 finite gamma-ray samples required (GR, GRC, CGR, SGR or GR_ED)")
     if len(z)>150000:raise ValueError("Maximum 150,000 samples per well")
+    if np.sum(~np.isfinite(z)):notes.append("Non-finite depths removed")
+    if len(np.unique(z[np.isfinite(z)]))!=np.isfinite(z).sum():notes.append("Duplicate depths consolidated by median")
+    if np.any((gr<0)|(gr>1000)):notes.append("Out-of-range GR values masked")
+    if np.any(rt<=0):notes.append("Non-positive resistivity masked")
     df=pd.DataFrame({"depth":z,"gr":gr,"rt":rt}).replace([np.inf,-np.inf],np.nan).dropna(subset=["depth"]).sort_values("depth")
     df.loc[(df.gr<0)|(df.gr>1000),"gr"]=np.nan
     df.loc[df.rt<=0,"rt"]=np.nan
     df=df.groupby("depth",as_index=False).median()
     if df.gr.notna().sum()<30:raise ValueError("Insufficient valid GR after quality checks")
-    return Well(Path(filename).stem,df.depth.to_numpy(),df.gr.to_numpy(),df.rt.to_numpy())
+    return Well(Path(filename).stem,df.depth.to_numpy(),df.gr.to_numpy(),df.rt.to_numpy(),qc_notes=tuple(notes))
 
 def sample_log(well, points, curve="gr"):
     """Interpolate only across short gaps; no extrapolation across missing intervals."""
@@ -103,4 +113,4 @@ def calculate_suggestions(wells,picks,search,window,offsets=None,reference=0):
             # never silently replace a missing result with a plausible pick
             out.loc[idx,w.name]=result["depth_m"]
             rows.append(dict(marker=row["Formation"],well=w.name,**result))
-    return out,pd.DataFrame(rows)
+    return out,pd.DataFrame(rows,columns=["marker","well","depth_m","similarity","margin","status"])

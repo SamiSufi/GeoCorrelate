@@ -11,11 +11,19 @@ const ctrl=new OrbitControls(camera,canvas);ctrl.enableDamping=true;ctrl.damping
 const hemi=new T.HemisphereLight(0xf7fbff,0x879baa,2.15);scene.add(hemi);
 const sun=new T.DirectionalLight(0xfff3df,3.3);sun.position.set(-5,11,7);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-12;sun.shadow.camera.right=12;sun.shadow.camera.top=12;sun.shadow.camera.bottom=-12;sun.shadow.bias=-.0005;sun.shadow.normalBias=.02;scene.add(sun);
 const rim=new T.DirectionalLight(0xc6e3ff,1.1);rim.position.set(8,5,-6);scene.add(rim);
-const xs=ws.map(w=>w.x),zs=ws.map(w=>w.y),lower=Math.min(...ws.map(w=>w.datum-w.base)),upper=Math.max(...ws.map(w=>w.datum-w.top));
+function location(w,md){
+ if(!w.path)return [w.x,w.y,w.datum-md];
+ const p=w.path;let lo=0,hi=p.length-1;
+ while(hi-lo>1){const mid=(hi+lo)>>1;if(p[mid][0]<=md)lo=mid;else hi=mid}
+ const a=p[lo],b=p[hi],f=Math.max(0,Math.min(1,(md-a[0])/(b[0]-a[0])));
+ return [1,2,3].map(i=>a[i]+f*(b[i]-a[i]));
+}
+const all=ws.flatMap(w=>w.path?w.path.map(p=>p.slice(1)):[location(w,w.top),location(w,w.base)]);
+const xs=all.map(p=>p[0]),zs=all.map(p=>p[1]),lower=Math.min(...all.map(p=>p[2])),upper=Math.max(...all.map(p=>p[2]));
 const ox=(Math.min(...xs)+Math.max(...xs))/2,oz=(Math.min(...zs)+Math.max(...zs))/2,oy=(lower+upper)/2;
 const span=Math.max(10,Math.max(...xs)-Math.min(...xs),Math.max(...zs)-Math.min(...zs),(upper-lower)*.35);
 const factor=10/span;
-const pos=(w,md)=>new T.Vector3((w.x-ox)*factor,(w.datum-md-oy)*factor,-(w.y-oz)*factor);
+const pos=(w,md)=>{const [x,y,z]=location(w,md);return new T.Vector3((x-ox)*factor,(z-oy)*factor,-(y-oz)*factor)};
 const geology=new T.Group();scene.add(geology);
 const tracks=new T.Group();geology.add(tracks);tracks.visible=false;
 const layers=[],labels=[],axisLabels=[],pickMeshes=[],textureCache=[];
@@ -81,10 +89,13 @@ const ringMat=new T.MeshStandardMaterial({color:0xe4f3f6,metalness:.4,roughness:
 const markerMat=new T.MeshStandardMaterial({color:0x1a7290,metalness:.12,roughness:.5});
 for(let i=0;i<ws.length;i++){
  const w=ws[i],a=pos(w,w.top),b=pos(w,w.base),len=a.y-b.y;
- const pipe=mesh(new T.CylinderGeometry(.035,.035,len,12),wellMat,geology);pipe.position.copy(a).add(b).multiplyScalar(.5);
+ if(w.path){
+ const curve=new T.CurvePath();for(let k=1;k<w.path.length;k++)curve.add(new T.LineCurve3(pos(w,w.path[k-1][0]),pos(w,w.path[k][0])));
+ mesh(new T.TubeGeometry(curve,Math.min(600,w.path.length*2),.035,8,false),wellMat,geology);
+ }else{const pipe=mesh(new T.CylinderGeometry(.035,.035,len,12),wellMat,geology);pipe.position.copy(a).add(b).multiplyScalar(.5);}
  const cap=mesh(new T.CylinderGeometry(.088,.077,.045,16),ringMat,geology);cap.position.copy(a);
  for(let j=0;j<w.picks.length;j++){
-  const p=pos(w,w.picks[j]);const m=mesh(new T.SphereGeometry(.057,12,8),markerMat,geology);m.position.copy(p);m.userData.pick={well:w.name,formation:markers[j],md:w.picks[j],elev:w.datum-w.picks[j]};pickMeshes.push(m);
+  const p=pos(w,w.picks[j]);const m=mesh(new T.SphereGeometry(.057,12,8),markerMat,geology);m.position.copy(p);m.userData.pick={well:w.name,formation:markers[j],md:w.picks[j],elev:location(w,w.picks[j])[2]};pickMeshes.push(m);
  }
  const topTag=document.createElement('div');topTag.className='tag';topTag.textContent=w.name;$('overlay').appendChild(topTag);labels.push({div:topTag,point:a.clone().add(new T.Vector3(0,.13,0))});
  // Optional actual GR sample trace offset from the corresponding well.

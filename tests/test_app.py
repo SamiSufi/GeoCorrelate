@@ -7,6 +7,24 @@ class UITests(unittest.TestCase):
         self.assertFalse(at.exception)
         at.button[0].click().run()
         self.assertFalse(at.exception)
-        for page in ["3D fence","Data & QC","Method","Correlation"]:
+        for page in ["3D fence","Maps","Data & QC","Method","Correlation"]:
             at.radio[0].set_value(page).run()
             self.assertFalse(at.exception,page)
+
+    def test_maps_survey_workflow(self):
+        at=AppTest.from_file(str(Path(__file__).resolve().parents[1]/"app.py"),default_timeout=40).run()
+        at.radio[0].set_value("Maps").run()
+        self.assertFalse(at.exception)
+        at.radio[1].set_value("Vertical interval thickness").run()
+        self.assertFalse(at.exception)
+        at.radio[0].set_value("Data & QC").run()
+        next(b for b in at.button if b.label=="Try synthetic deviated wells").click().run()
+        self.assertFalse(at.exception)
+        at.radio[0].set_value("3D fence").run()
+        self.assertFalse(at.exception)
+        at.radio[1].set_value("Trajectory view").run()
+        self.assertFalse(at.exception)
+        at.radio[0].set_value("Maps").run()
+        self.assertFalse(at.exception)
+        at.radio[1].set_value("Structure elevation").run()
+        self.assertFalse(at.exception)
