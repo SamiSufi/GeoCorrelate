@@ -3,6 +3,8 @@ import hashlib
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
+from geocorrelate.scene import render_scene
 from geocorrelate.engine import read_las, calculate_suggestions, validate_picks
 from geocorrelate.demo import demo
 from geocorrelate.charts import section, fence, evidence
@@ -136,11 +138,15 @@ elif page=="3D fence":
         confirmed=st.checkbox("All wells vertical and coordinates/datum verified",value=st.session_state.demo)
         st.caption("For deviated wells, convert MD picks to TVD externally. Default imported coordinates are illustrative.")
         if st.session_state.demo:st.caption("Demo local coordinates are synthetic.")
-        st.write("Drag to rotate the model. Use **Reveal formations** to animate the interpreted layers.")
-        st.caption("Vertical scale exaggerated for clarity; the curtain is not a volumetric reservoir model.")
+        viz=st.radio("Display",["Textured 3D","Technical plot"])
+        st.write("Use **Play reveal** to build the fence one interval at a time. Click a formation in the legend to isolate it.")
+        st.caption("Adjust vertical exaggeration and turn on GR traces in the viewer. The fence connects interpreted picks; no reservoir volume is inferred.")
     with c2:
         if confirmed:
-            try:plot(fence(wells,picks,coords),"fence")
+            try:
+                if viz=="Textured 3D":
+                    components.html(render_scene(wells,picks,coords,st.session_state.demo),height=746,scrolling=True)
+                else:plot(fence(wells,picks,coords),"fence")
             except ValueError as e:st.warning(str(e))
         else:st.info("Verify vertical wells and section geometry in Data & QC before showing the depth fence.")
     st.dataframe(coords,hide_index=True,width="stretch")
@@ -180,4 +186,4 @@ else:
     **Reading:** [AAPG cross sections](https://wiki.aapg.org/Geological_cross_sections) · [lasio documentation](https://lasio.readthedocs.io/).
     """)
 st.divider()
-st.caption("GeoCorrelate v0.1 · Interpretation support prototype · All candidates require geological review.")
+st.caption("GeoCorrelate v0.2 · Interpretation support prototype · All candidates require geological review.")

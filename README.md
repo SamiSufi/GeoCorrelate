@@ -18,7 +18,7 @@ For Streamlit Community Cloud, create a GitHub repository, commit the contents o
 2. Edit reference markers in the Formation picks table, then save them. Set reference well, local waveform window and search radius. Optionally provide expected depth shifts. Run Find matching markers.
 3. Open Suggested picks. Review similarity scores and competing peaks. Strong waveform matches are preselected. Select or deselect individual suggestions and apply only the chosen picks. Manually edit any working pick and save. Export working picks and candidate review CSVs.
 4. Choose measured depth, flatten on a named marker, or common elevation (vertical wells with verified datum only).
-5. Open 3D fence, verify the geometry and use Reveal formations to animate the interpreted curtain. Drag to rotate. The fence connects consecutive wells only; it does not interpolate a reservoir volume.
+5. Open 3D fence, verify the geometry and use Play reveal in the textured 3D viewer. Drag to orbit, scrub the reveal, isolate intervals, change vertical exaggeration or camera movement, enable GR tracks and export a PNG or record a video (MP4 where supported, otherwise WebM). The technical Plotly view remains available. The fence connects consecutive wells only; it does not interpolate a reservoir volume.
 6. Data & QC accepts 2–8 LAS files. Log quality lists coverage and depth limits. Supply local easting, northing and elevation of the log's depth datum in metres. Imported geometry defaults are illustrative; verify them before use. Export picks before replacing a dataset.
 
 ## Inputs and assumptions
@@ -31,13 +31,25 @@ For Streamlit Community Cloud, create a GitHub repository, commit the contents o
 - Common elevation and fence require vertical wells and consistent datum elevations. Do not mistake measured depth for TVD in deviated wells. Vertical exaggeration is used in the 3D diagram.
 - The browser app is a prototype and needs independent geological validation before field use. Do not upload confidential logs to public hosting. Session picks are not persistent; export before closing.
 
+## 3D scene rendering
+
+The textured renderer uses Three.js (MIT license; bundled license at geocorrelate/visual/LICENSE-three.txt) with OrbitControls. It is bundled locally, so viewing does not need an external asset CDN. Rock textures are procedural illustrations, not inferred lithology or core photographs. The fixed narrow section curtain is for presentation only. Elevation is computed from measured depth and the verified datum for vertical wells, then vertically exaggerated as selected. The progressive reveal is an interpretation playback, not a depositional simulation. Modern WebGL and gzip support are required; the technical plot is the fallback.
+
+To rebuild the vendored JavaScript from source:
+
+```sh
+cd assets_build
+npm ci
+node build.mjs
+```
+
 ## Tests
 
 ```sh
 python -m unittest discover -s tests -v
 ```
 
-Ten automated engine/UI tests cover known waveform shifts, missing and flat windows, gaps, ordering, synthetic known picks, LAS feet conversions, figure construction and Streamlit workflow. GitHub Actions runs on push and pull request.
+Fourteen automated engine/UI tests cover known waveform shifts, missing and flat windows, gaps, ordering, synthetic known picks, LAS feet conversions, figure construction Streamlit workflow, and exact scene geometry/payload safeguards. GitHub Actions runs on push and pull request.
 
 ## Background reading
 
